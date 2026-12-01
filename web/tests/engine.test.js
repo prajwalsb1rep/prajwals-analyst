@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {analyze} from '../src/engine.js';
-test("marketing",()=>assert.ok((r=>r.metrics.find(m=>m.label==="ROAS").value===8&&r.metrics.find(m=>m.label==="CTR").value===7.5&&!r.metrics.some(m=>m.label==="Cost"))(analyze("Date,Cost,Revenue,Ad Spend,Clicks,Impressions,Campaign\n2025-01-01,99,100,20,10,100,A\n2025-01-02,88,300,30,20,300,B"))));
+test("marketing",()=>assert.ok((r=>r.metrics.find(m=>m.label==="Reported ROAS").value===8&&r.metrics.find(m=>m.label==="CTR").value===7.5&&!r.metrics.some(m=>m.label==="Cost"))(analyze("Date,Purchase Conversion Value,Ad Spend,Clicks,Impressions,Campaign\n2025-01-01,100,20,10,100,A\n2025-01-02,300,30,20,300,B"))));
 test("text only",()=>assert.ok((r=>r.charts.length>0&&r.quality.duplicates===1)(analyze("Region,Product\nSouth,Mobile\nNorth,Laptop\nSouth,Mobile"))));
 test("unknown numeric",()=>assert.ok((r=>r.domain==="Dataset overview"&&r.metrics.length===3&&r.insights.some(x=>x.detail.includes("Pearson r = 1.00")))(analyze("X01,X02\n1,3\n2,4\n3,5"))));
 test("quoted fields",()=>assert.ok((r=>r.rows===2)(analyze("Name,Value\r\n\"A, B\",1\r\n\"C\nD\",2"))));

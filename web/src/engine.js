@@ -1,3 +1,5 @@
+import {paidMedia,domainAnalysis} from './intelligence.js';
+import {registry} from './metrics.js';
 import {cleanRows,commerce} from './business.js';
 export function analyze(csv) {
   if(typeof csv!=="string" || !csv.trim()) throw Error("The file is empty. Upload a CSV with a header and data rows.");
@@ -58,15 +60,17 @@ export function analyze(csv) {
   const duplicates=rows.length-new Set(rows.map(r=>JSON.stringify(r))).size;
   const missingCells=profiles.reduce((n,p)=>n+p.missing,0);
   const quality={missingCells,duplicates,cleaning:cleaned.log,completeness:100*(1-missingCells/(rows.length*headers.length))};
-  const business=commerce(headers,rows,profiles,cleaned.log,numeric,date);
+  const business=paidMedia(headers,rows,numeric,date)||commerce(headers,rows,profiles,cleaned.log,numeric,date)||domainAnalysis(headers,rows,numeric);
   if(business){const q=[]; if(cleaned.log.removed)q.push({title:"Duplicate order rows cleaned",detail:cleaned.log.removed+" exact duplicate rows removed because the remaining explicit order keys were unique.",priority:"Data quality",action:"Keep the original export for traceability."});if(missingCells)q.push({title:"Missing data retained",detail:missingCells+" missing cells were not imputed. Metrics with incomplete financial inputs are withheld.",priority:"Data quality"});return {...business,rows:rows.length,columns:headers.length,profiles,quality,insights:[...business.insights,...q]};}
   const metrics=[{label:"Records",value:rows.length,format:"integer",note:"Cleaned rows; ambiguous duplicates retained"},{label:"Columns",value:headers.length,format:"integer",note:"Detected fields"},{label:"Completeness",value:quality.completeness,format:"percent",note:"Nonempty data cells"}];
   const find=r=>{const ps=nums.filter(p=>p.role===r);return ps.length===1?ps[0]:null};
   const sum=p=>{let n=0;for(const r of rows){const v=numeric(r[p.i]);if(v===null)return null;n+=v}return Number.isFinite(n)?n:null};
   const roleSums={};
-  for(const r of ["revenue","spend","impressions","clicks","conversions"]){const p=find(r);if(p){const v=sum(p);if(v!==null&&rows.every(row=>numeric(row[p.i])>=0)){roleSums[r]=v;metrics.push({label:p.name,value:v,format:"number",note:"Sum · "+p.name+" · assumes additive rows"})}}}
+  const context=registry(headers,rows,numeric);
+  const hasRisk=duplicates>0||rows.some(r=>r.some((v,i)=>profiles[i].type==="category"&&/^(grand total|total|summary)$/i.test(v)));
+  for(const r of ["revenue","spend","impressions","clicks","conversions"]){const p=find(r);if(p){const v=sum(p);if(!hasRisk&&context.comparable&&v!==null&&rows.every(row=>numeric(row[p.i])>=0)){roleSums[r]=v;metrics.push({label:p.name,value:v,format:"number",note:"Sum · "+p.name+" · assumes additive rows"})}}}
   const ratio=(label,a,b,scale,format)=>{if(roleSums[a]!==undefined&&roleSums[b]>0&&Number.isFinite(roleSums[a]/roleSums[b]*scale))metrics.push({label,value:roleSums[a]/roleSums[b]*scale,format,note:"Sum("+find(a).name+") / Sum("+find(b).name+") · inferred; confirm grain and units"})};
-  ratio("ROAS","revenue","spend",1,"ratio");ratio("CTR","clicks","impressions",100,"percent");ratio("Cost per conversion","spend","conversions",1,"number");
+  // Business ratios are computed only through the guarded domain engine.
   const charts=[],insights=[];
   if(duplicates)insights.push({title:"Duplicate rows detected",detail:duplicates+" exact duplicate row(s) retained. Confirm whether they represent repeated events before removing them."});
   if(missingCells)insights.push({title:"Missing values detected",detail:missingCells+" empty or missing-marker cells. They have not been imputed."});
