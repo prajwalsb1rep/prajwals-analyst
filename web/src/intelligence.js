@@ -116,7 +116,7 @@ export function domainAnalysis(headers,rows,numeric){
   const c=registry(headers,rows,numeric),{resolve,total,ratio,metric}=c;
   const metrics=[],charts=[],insights=[],domains=[];
   const add=(label,v,format,note)=>{const m=metric(label,v,format,note);if(m)metrics.push(m)};
-  const find=(title,detail,action,priority="Performance")=>insights.push({title,detail,action,priority});
+  const find=(title,detail,action,priority="Performance",visual)=>insights.push({title,detail,action,priority,...(visual?{visual}: {})});
   // Explicit compatible numerator/denominator pairs, not guessed business meaning.
   const packs=[
     {name:"Manufacturing",n:["defective units","defect count"],d:["inspected units","units inspected"],label:"Defect rate",dim:["production line","machine","machine id","plant","shift"],action:"Review process conditions and inspection consistency before changing production."},
@@ -134,7 +134,7 @@ export function domainAnalysis(headers,rows,numeric){
     const groups=new Map();for(const r of rows){const k=r[dim],a=groups.get(k)||[0,0];a[0]+=c.value(r,ni);a[1]+=c.value(r,di);groups.set(k,a)}
     const eligible=[...groups].filter(x=>x[1][1]>=20).sort((a,b)=>a[1][0]/a[1][1]-b[1][0]/b[1][1]);
     if(eligible.length){const top=eligible.slice(0,12);charts.push({kind:"bar",title:p.label+" by "+headers[dim],subtitle:"Groups with ≥20 denominator units · inferred comparable scope",labels:top.map(x=>x[0]),values:top.map(x=>100*x[1][0]/x[1][1])})}
-    if(eligible.length>=2){const lo=eligible[0],hi=eligible.at(-1);find(p.label+" varies by "+headers[dim],lo[0]+" records "+(100*lo[1][0]/lo[1][1]).toFixed(1)+"% ("+lo[1][0]+"/"+lo[1][1]+") versus "+(100*hi[1][0]/hi[1][1]).toFixed(1)+"% ("+hi[1][0]+"/"+hi[1][1]+") for "+hi[0]+".",p.action)}
+    if(eligible.length>=2){const lo=eligible[0],hi=eligible.at(-1);find(p.label+" varies by "+headers[dim],lo[0]+" records "+(100*lo[1][0]/lo[1][1]).toFixed(1)+"% ("+lo[1][0]+"/"+lo[1][1]+") versus "+(100*hi[1][0]/hi[1][1]).toFixed(1)+"% ("+hi[1][0]+"/"+hi[1][1]+") for "+hi[0]+".",p.action,"Performance",{title:p.label,unit:"percent",items:[{label:lo[0],value:100*lo[1][0]/lo[1][1]},{label:hi[0],value:100*hi[1][0]/hi[1][1]}]})}
   }
   if(!domains.length)return null;
   if(!insights.length)find("Metric computed from eligible fields","A recognized numerator and denominator support weighted metrics. More comparable groups are needed for diagnostic comparisons.","Inspect the source definitions and reporting scope.","Data quality");

@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {insightVisual,insightGroups} from '../src/insight-model.js';import {analyze} from '../src/engine.js';
+test('visual uses computed shares, not narrative text',()=>{const v=insightVisual({detail:'999%',evidence:{spendShare:.6,outcomeShare:.2}});assert.deepEqual(v.items.map(x=>x.value),[60,20])});
+test('unknown or nonfinite evidence does not fabricate bars',()=>{assert.equal(insightVisual({detail:'100 and 200'}),null);assert.equal(insightVisual({evidence:{bestCost:NaN,worstCost:100}}),null)});
+test('signed commerce values preserved',()=>{const v=insightVisual({visual:{title:'Bridge',unit:'money',items:[{label:'Gross',value:100},{label:'Refunds',value:-20}]}});assert.equal(v.items[1].value,-20)});
+test('group counts match original findings and preserve order',()=>{const g=insightGroups([{priority:'Risk'},{priority:'Data quality'},{},{priority:'Risk'}]);assert.equal(g.items.length,4);assert.equal(g.counts.find(x=>x.label==='Risk').count,2);assert.equal(g.items[2].group,'Observation')});
+test('commerce emits exact repeat-order evidence',()=>{const r=analyze('Order ID,Customer ID,Net Revenue\n1,A,100\n2,A,200\n3,B,300');const v=insightVisual(r.insights.find(x=>x.title==='Repeat ordering and retention'));assert.deepEqual(v.items.map(x=>x.value),[1,1])});
+test('manufacturing emits paired rate evidence',()=>{const r=analyze('Production line,Defective units,Inspected units\nA,10,100\nB,5,100');const v=insightVisual(r.insights[0]);assert.deepEqual(v.items.map(x=>x.value),[5,10])});

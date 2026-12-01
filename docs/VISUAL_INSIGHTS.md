@@ -1,0 +1,3 @@
+# Visual insights
+
+Evidence-first cards with category filters, six findings initially, signed comparison bars, exact labels, and optional expandable narrative. Visual data comes only from structured numerical evidence emitted by the engine, never extracted from prose or fabricated. Unsupported findings retain their text and actions. Categories are classifications, not severity or confidence scores. Money uses the report currency where available; unknown currencies are labeled source units. Layout supports light/dark mode and small screens. Browser visual and accessibility testing remains required.
