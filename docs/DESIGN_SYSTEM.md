@@ -1,0 +1,3 @@
+# ALTAIR V2 visual polish
+
+Prajwal Labs parent brand. Dark-first navy, indigo and teal identity with a matching light theme. Local system typography, inline SVG icon set and CSS tokens; no remote design assets. Single CSV entry point, explicitly illustrative demo art, real progress, sticky workspace navigation, executive evidence preview, bounded initial metrics/charts, expandable evidence and chart data, disclosure of reporting scopes, and separate measurement notes. Chart rendering uses lazy loading and modular ECharts imports. Responsive layout and reduced-motion CSS. No analytical engine changes, paid dependencies, or data transfer. Full visual, keyboard, mobile and browser verification remains a release task; build success is not visual QA.
