@@ -1,0 +1,2 @@
+# Public name
+ALTAIR by Prajwal Labs, without version or preview labels in the interface. Version history stays internal. Public domain: altair-prajwallabs.vercel.app (the shorter altair.vercel.app was already assigned to another project). Existing release branch and old URL are retained. The document removes only a ChatGPT/OpenAI utm_source query value from the address bar; other parameters and the fragment are preserved. This does not prevent browser referral metadata or upstream request logs. No analytics or branding features removed.
