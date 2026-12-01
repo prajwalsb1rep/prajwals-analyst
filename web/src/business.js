@@ -1,16 +1,29 @@
 export function cleanRows(headers,rows){
   const norm=s=>s.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-  let trimmed=0,normalizedMissing=0;
-  const clean=rows.map(row=>row.map(v=>{const s=v.trim();if(s!==v)trimmed++;if(/^(?:null|n\/a|nan)$/i.test(s)){normalizedMissing++;return ""}return s}));
-  const sourceRows=clean.length,unique=new Map();
-  for(const row of clean)unique.set(JSON.stringify(row),row);
-  const duplicateRows=sourceRows-unique.size;
+  let trimmed=0,normalizedMissing=0,duplicateRows=0;
+  // Mutate only parser-owned cells; never mutate the source file.
+  const sourceRows=rows.length,unique=[],buckets=new Map();
+  const equal=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+  for(const row of rows){
+    let hash=2166136261;
+    for(let j=0;j<row.length;j++){
+      const v=row[j],s=v.trim();if(s!==v)trimmed++;if(/^(?:null|n\/a|nan)$/i.test(s)){normalizedMissing++;row[j]=""}else row[j]=s;
+      for(let k=0;k<row[j].length;k++)hash=Math.imul(hash^row[j].charCodeAt(k),16777619);
+      hash=Math.imul(hash^0xffff,16777619);
+    }
+    // Hash is only an index; exact equality is required, even on collision.
+    const hit=buckets.get(hash);
+    if(hit===undefined){buckets.set(hash,row);unique.push(row)}
+    else if(Array.isArray(hit[0])){if(hit.some(r=>equal(r,row)))duplicateRows++;else{hit.push(row);unique.push(row)}}
+    else if(equal(hit,row))duplicateRows++;
+    else{buckets.set(hash,[hit,row]);unique.push(row)}
+  }
   const id=headers.findIndex(h=>/^(order id|orderid|transaction id|transactionid)$/.test(norm(h)));
-  let removed=0,output=clean;
+  let removed=0,output=rows;
   if(duplicateRows&&id>=0){
-    const dedup=[...unique.values()], ids=dedup.map(r=>r[id]);
-    // Only deduplicate an explicitly named, otherwise unique transaction key.
-    if(ids.every(Boolean)&&new Set(ids).size===ids.length){output=dedup;removed=duplicateRows}
+    const ids=new Set();let valid=true;
+    for(const row of unique){if(!row[id]||/^(na|n\/a|null|nan)$/i.test(row[id])||ids.has(row[id])){valid=false;break}ids.add(row[id]);}
+    if(valid){output=unique;removed=duplicateRows}
   }
   return {rows:output,log:{sourceRows,trimmed,normalizedMissing,duplicateRows,removed,retainedDuplicates:duplicateRows-removed}};
 }

@@ -1,38 +1,10 @@
 import {paidMedia,domainAnalysis} from './intelligence.js';
 import {registry} from './metrics.js';
 import {cleanRows,commerce} from './business.js';
-export function analyze(csv) {
-  if(typeof csv!=="string" || !csv.trim()) throw Error("The file is empty. Upload a CSV with a header and data rows.");
-  csv=csv.replace(/^\uFEFF/,"");
-  if(csv.includes("\u0000")||csv.includes("\uFFFD"))throw Error("The file contains unsupported characters. Save it as UTF-8 CSV.");
-  const parse=(delimiter)=>{
-    const rows=[];let row=[],value="",quoted=false,closed=false;
-    const push=()=>{row.push(value);value="";closed=false};
-    const finish=()=>{push();if(row.some(v=>v.trim()!==""))rows.push(row);row=[]};
-    for(let i=0;i<csv.length;i++){
-      const c=csv[i];
-      if(quoted){if(c==='"'){if(csv[i+1]==='"'){value+='"';i++}else{quoted=false;closed=true}}else value+=c;continue}
-      if(c===delimiter){push();continue}
-      if(c==="\n"||c==="\r"){if(c==="\r"&&csv[i+1]==="\n")i++;finish();continue}
-      if(closed){if(c===" "||c==="\t")continue;throw Error("Invalid character after quoted field.")}
-      if(c==='"'){if(value!=="")throw Error("Unexpected quote in an unquoted field.");quoted=true;continue}
-      value+=c;
-    }
-    if(quoted)throw Error("A quoted CSV field is not closed.");
-    if(row.length||value||closed)finish();
-    return rows;
-  };
-  let rows, lastError;
-  const candidates=[];
-  for(const delimiter of [",",";","\t"]){try{let r=parse(delimiter);if(r.length>1&&r[0].length&&r.slice(1).every(x=>x.length===r[0].length))candidates.push(r)}catch(e){lastError=e}}
-  candidates.sort((a,b)=>b[0].length-a[0].length);
-  rows=candidates[0];
-  if(!rows)throw Error(lastError?.message||"No consistent data rows found. Check your CSV header and delimiters.");
-  // Do not accept a one-column fallback if the file has an obvious delimiter in the header.
-  if(rows[0].length===1&&/[;,\t]/.test(csv.split(/\r?\n/)[0])&&!csv.startsWith('"'))throw Error("Some rows have a different number of columns.");
-  let headers=rows.shift().map(v=>v.trim());
-  if(headers.some(x=>!x)||new Set(headers.map(x=>x.toLowerCase())).size!==headers.length)throw Error("Column names must be nonempty and unique.");
-  if(headers.length>200||rows.length>250000||headers.length*rows.length>2000000)throw Error("This preview supports up to 200 columns, 250,000 rows and 2 million cells. Try a smaller export.");
+import {parseCsv,parseBlob} from './csv.js';
+export function analyze(csv){return analyzeRows(parseCsv(csv));}
+export async function analyzeFile(file,progress=()=>{}){const data=await parseBlob(file,p=>progress({phase:'reading',percent:p}));progress({phase:'analysis'});return analyzeRows(data);}
+function analyzeRows({headers,rows}){
   const cleaned=cleanRows(headers,rows); rows=cleaned.rows;
   const norm=s=>s.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
   const missing=x=>["","null","n/a","nan"].includes(x.trim().toLowerCase());
@@ -49,15 +21,15 @@ export function analyze(csv) {
     return Number.isFinite(+d)&&d.toISOString().slice(0,10)===key?key:null;
   };
   const profiles=headers.map((name,i)=>{
-    const values=rows.map(r=>r[i]),present=values.filter(v=>!missing(v)),n=norm(name);
+    const n=norm(name),distinct=new Set(); let count=0,nums=0,dates=0;
+    for(const row of rows){const v=row[i];if(missing(v))continue;count++;distinct.add(v);if(numeric(v)!==null)nums++;if(date(v)!==null)dates++;}
     const isId=/(^| )(id|identifier|email|phone|zip|postal|sku|uid|code)( |$)/.test(n)||/^(customer|order|user|employee|product|transaction|campaign)id$/.test(n);
-    const nums=present.filter(v=>numeric(v)!==null).length,dates=present.filter(v=>date(v)!==null).length;
-    const type=isId?"identifier":present.length&&dates===present.length?"date":present.length&&nums===present.length?"number":"category";
+    const type=isId?"identifier":count&&dates===count?"date":count&&nums===count?"number":"category";
     const role=/^(revenue|total revenue|sales revenue|net revenue|gross revenue)$/.test(n)?"revenue":/^(spend|ad spend|advertising spend|marketing spend|ad cost)$/.test(n)?"spend":/^(impressions|clicks|conversions)$/.test(n)?n:null;
-    return {name,i,type,role:type==="number"?role:null,missing:values.length-present.length,distinct:new Set(present).size};
+    return {name,i,type,role:type==="number"?role:null,missing:rows.length-count,distinct:distinct.size};
   });
   const nums=profiles.filter(p=>p.type==="number"),cats=profiles.filter(p=>p.type==="category"&&p.distinct>0&&p.distinct<=100),dates=profiles.filter(p=>p.type==="date");
-  const duplicates=rows.length-new Set(rows.map(r=>JSON.stringify(r))).size;
+  const duplicates=cleaned.log.retainedDuplicates;
   const missingCells=profiles.reduce((n,p)=>n+p.missing,0);
   const quality={missingCells,duplicates,cleaning:cleaned.log,completeness:100*(1-missingCells/(rows.length*headers.length))};
   const business=commerce(headers,rows,profiles,cleaned.log,numeric,date)||paidMedia(headers,rows,numeric,date)||domainAnalysis(headers,rows,numeric);

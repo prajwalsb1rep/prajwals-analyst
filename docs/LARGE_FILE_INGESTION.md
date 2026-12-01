@@ -1,0 +1,7 @@
+# Large-file ingestion and Prajwal Labs branding
+
+ALTAIR is a Prajwal Labs product. The header lockup, footer and document metadata use this attribution. The frontend remains upload-only and local-first.
+
+The byte limit is exactly 100,000,000 bytes (100 decimal MB), enforced before file reading in both frontend and parser. A File object is passed to the worker instead of creating and cloning a full string on the UI thread. The worker streams UTF-8 chunks, maintains quote and CRLF state across boundaries, determines the delimiter from the first nonempty logical header, and enforces 500,000 rows, 200 columns, 10 million cells and a 1 million character field/header limit during parsing. Progress reflects bytes read; analysis remains a distinct stage. Cancellation terminates the worker. Data stays local.
+
+The existing business analytics still need row materialization; this is not out-of-core analytics. Browser memory and device capability may constrain files below 100 MB. In-place normalization applies only to parser-owned rows. Hash-indexed duplicate detection checks exact equality to avoid false positives and avoids allocating a serialized copy of the entire table. Profiling scans a single column at a time. The existing conservative duplicate deletion rule is preserved. Full DuckDB-WASM migration, browser stress tests on low-memory devices, and out-of-core processing remain outstanding. Do not promise every 100 MB CSV is analyzable. No automatic sampling or silent truncation.
