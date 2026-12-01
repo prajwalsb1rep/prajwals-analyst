@@ -37,7 +37,7 @@ export function commerce(headers,rows,profiles,cleaning,numeric,date){
   const metric=(label,value,format,note)=>{if(Number.isFinite(value))metrics.push({label,value,format,note,...(format==="money"?{currency:unit}: {})})};
   const finding=(title,detail,action,priority="Opportunity")=>insights.push({title,detail,action,priority});
   metric("Unique orders",ids.size,"integer","Distinct order IDs · all recorded statuses");
-  if(rev!==null){metric("Net revenue",rev,"money","Sum of "+headers[revenue]+" · all statuses, no additional refund subtraction");metric("Revenue per recorded order",rev/ids.size,"money","Net revenue ÷ all unique recorded orders");}
+  if(rev!==null){metric(/^(net revenue|net sales)$/.test(norm(headers[revenue]))||complete(gross)&&complete(discount)&&complete(refund)&&rows.every(r=>Math.abs(numeric(r[gross])-numeric(r[discount])-numeric(r[refund])-numeric(r[revenue]))<=.03)?"Net revenue":"Reported revenue",rev,"money","Sum of "+headers[revenue]+" · all statuses, no additional refund subtraction");metric("Revenue per recorded order",rev/ids.size,"money","Net revenue ÷ all unique recorded orders");}
   if(cp!==null){metric("Contribution profit",cp,"money","Sum of reported "+headers[profit]+" · negative values retained");if(rev>0)metric("Contribution margin",100*cp/rev,"percent","Reported contribution profit ÷ net revenue");}
   const statusKey=r=>status<0?"":norm(r[status]);
   const delivered=status>=0?rows.filter(r=>["delivered","fulfilled","completed"].includes(statusKey(r))):[];

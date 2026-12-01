@@ -21,6 +21,9 @@ export function paidMedia(headers,rows,numeric,date){
   const summary=v=>/^(total|grand total|all campaigns|all ads|summary|all ad sets)$/i.test(v.trim());
   const entityCols=entityLevels.flatMap(x=>x.slice(1)).filter(i=>i>=0);
   let aggregateSafe=true;
+  const breakdowns=indices(["placement","device","age","gender","country","region","industry","job title","seniority","job function","company size"]);
+  const mixedBreakdown=breakdowns.some(i=>rows.some(r=>/^(all|total|grand total|summary)$/i.test(r[i]))&&rows.some(r=>r[i]&&!/^(all|total|grand total|summary)$/i.test(r[i])));
+  if(mixedBreakdown){aggregateSafe=false;finding("Mixed breakdown totals","A breakdown contains both all-audience totals and detail segments. Combining them can double count.","Export one breakdown level without its summary rows.","Data quality")}
   const nonSummary=rows.filter(r=>!entityCols.some(i=>summary(r[i])));
   if(nonSummary.length!==rows.length){aggregateSafe=false;finding("Summary and detail rows coexist","Detected "+(rows.length-nonSummary.length)+" possible summary rows. Totals are withheld because summary scope cannot be established safely.","Export one reporting level without totals.","Data quality")}
   if(entityLevels.some(([,id,name])=>{const i=id>=0?id:name;return i>=0&&rows.some(r=>!r[i])&&rows.some(r=>r[i])})){aggregateSafe=false;finding("Mixed or incomplete reporting grain","Entity identifiers are missing on some records. Rows may represent different reporting levels.","Export a single campaign, ad set, or ad-level report.","Data quality")}
@@ -37,14 +40,14 @@ export function paidMedia(headers,rows,numeric,date){
   const objective=resolve(["objective","campaign objective"]),attribution=resolve(["attribution setting","attribution window","attribution"]);
   const platform=resolve(["platform","publisher platform","ad platform"]);
   const homogeneous=i=>i<0||new Set(rows.map(r=>normalize(r[i]))).size===1&&rows.every(r=>!!r[i]);
-  const contextSafe=[objective,attribution,platform].every(homogeneous);
+  const contextSafe=[objective,attribution,platform].every(homogeneous)&&[["objective","campaign objective"],["attribution setting","attribution window","attribution"],["platform","publisher platform","ad platform"]].every(a=>indices(a).length<=1);
   const resultType=resolve(["result type","results type","conversion event","conversion type"]);
   const outcomes=[["Purchases",resolve(["purchases","website purchases","purchase conversions"])],["Leads",resolve(["leads","lead generation leads","lead form leads","on linkedin leads"])],["Conversions",resolve(["conversions","total conversions"])]].filter(x=>x[1]>=0);
   const ri=resolve(["results"]);
   if(!outcomes.length&&ri>=0&&resultType>=0&&homogeneous(resultType)){const rt=normalize(rows[0][resultType]);if(/^(lead|leads|onsite leads|on facebook leads|on linkedin leads|website leads)$/.test(rt))outcomes.push(["Leads",ri]);else if(/^(purchase|purchases|website purchases)$/.test(rt))outcomes.push(["Purchases",ri]);}
   if(!contextSafe||resultType>=0&&!homogeneous(resultType))finding("Conversion contexts differ","Objectives, platforms, attribution windows or result definitions differ or are incomplete. Blended conversion ratios and campaign efficiency comparisons are withheld.","Compare matching objectives, event definitions and attribution settings in separate reports.","Data quality");
   if(outcomes.length>1)finding("Multiple conversion events","Lead, purchase and generic conversion columns represent distinct events. They are never added together.","Use separate event-level costs and assess downstream quality.","Data quality");
-  const outcomeSafe=contextSafe&&(resultType<0||homogeneous(resultType));
+  const outcomeSafe=contextSafe&&indices(["result type","results type","conversion event","conversion type"]).length<=1&&(resultType<0||homogeneous(resultType));
   const calc=data=>{
     const s=aggregateSafe&&c.comparable?total(data,si):null,im=aggregateSafe?total(data,ii):null,cl=aggregateSafe?total(data,ci):null;
     const os=outcomeSafe&&aggregateSafe?outcomes.map(([label,i])=>[label,total(data,i),i]):[];
@@ -55,12 +58,12 @@ export function paidMedia(headers,rows,numeric,date){
   add("Ad spend",a.s,"money","Sum of "+(headers[si]||"unresolved spend")+" · non-overlap inferred from reporting keys");
   add("Impressions",a.im,"integer","Sum of reported impressions");
   add(clickLabel,a.cl,"integer","Sum of "+(headers[ci]||"unresolved clicks"));
-  add("CTR",ratio(a.cl,a.im,100),"percent","Sum("+clickLabel+") ÷ sum(impressions) × 100");
-  add("CPC",ratio(a.s,a.cl),"money","Sum(spend) ÷ sum("+clickLabel+")");
+  add("CTR",homogeneous(platform)?ratio(a.cl,a.im,100):null,"percent","Sum("+clickLabel+") ÷ sum(impressions) × 100");
+  add("CPC",homogeneous(platform)?ratio(a.s,a.cl):null,"money","Sum(spend) ÷ sum("+clickLabel+")");
   add("CPM",ratio(a.s,a.im,1000),"money","Sum(spend) ÷ sum(impressions) × 1,000");
   for(const [label,n] of a.os){add(label,n,"number","Reported "+label.toLowerCase()+" · attribution may be platform modeled");add(label==="Leads"?"CPL":label==="Purchases"?"Cost per purchase":"Cost per conversion",ratio(a.s,n),"money","Sum(spend) ÷ sum("+label.toLowerCase()+")");if(label==="Conversions"&&link<0)add("Reported conversions per click",ratio(n,a.cl,100),"percent","Event count ÷ reported clicks; not necessarily a click-through conversion rate")}
   const rv=resolve(["purchase conversion value","purchases conversion value","website purchases conversion value","purchase value","conversion value","total conversion value","attributed revenue"]);
-  const attributed=aggregateSafe&&outcomeSafe&&c.comparable?total(rows,rv):null;
+  const attributed=aggregateSafe&&outcomeSafe&&c.comparable&&outcomes.length<=1?total(rows,rv):null;
   add("Reported conversion value",attributed,"money","Platform-reported value; may be configured, not verified revenue");
   add("Reported ROAS",ratio(attributed,a.s),"ratio","Reported conversion value ÷ spend; not verified incremental revenue");
   if(rv<0&&indices(["revenue","net revenue","gross revenue"]).length)finding("Revenue attribution not established","A revenue column is present but is not explicitly identified as attributed conversion value. ROAS is withheld.","Use an attributed purchase-value export with matching reporting scope.","Data quality");

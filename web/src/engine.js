@@ -60,7 +60,7 @@ export function analyze(csv) {
   const duplicates=rows.length-new Set(rows.map(r=>JSON.stringify(r))).size;
   const missingCells=profiles.reduce((n,p)=>n+p.missing,0);
   const quality={missingCells,duplicates,cleaning:cleaned.log,completeness:100*(1-missingCells/(rows.length*headers.length))};
-  const business=paidMedia(headers,rows,numeric,date)||commerce(headers,rows,profiles,cleaned.log,numeric,date)||domainAnalysis(headers,rows,numeric);
+  const business=commerce(headers,rows,profiles,cleaned.log,numeric,date)||paidMedia(headers,rows,numeric,date)||domainAnalysis(headers,rows,numeric);
   if(business){const q=[]; if(cleaned.log.removed)q.push({title:"Duplicate order rows cleaned",detail:cleaned.log.removed+" exact duplicate rows removed because the remaining explicit order keys were unique.",priority:"Data quality",action:"Keep the original export for traceability."});if(missingCells)q.push({title:"Missing data retained",detail:missingCells+" missing cells were not imputed. Metrics with incomplete financial inputs are withheld.",priority:"Data quality"});return {...business,rows:rows.length,columns:headers.length,profiles,quality,insights:[...business.insights,...q]};}
   const metrics=[{label:"Records",value:rows.length,format:"integer",note:"Cleaned rows; ambiguous duplicates retained"},{label:"Columns",value:headers.length,format:"integer",note:"Detected fields"},{label:"Completeness",value:quality.completeness,format:"percent",note:"Nonempty data cells"}];
   const find=r=>{const ps=nums.filter(p=>p.role===r);return ps.length===1?ps[0]:null};

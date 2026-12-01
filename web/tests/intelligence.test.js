@@ -17,3 +17,8 @@ test('support rate uses eligible explicit counts',()=>{const r=analyze('Team,Res
 test('invalid denominator rejects specialized rate',()=>assert.equal(get(analyze('Production line,Defective units,Inspected units\nA,20,10\nB,5,100'),'Defect rate'),undefined));
 test('sales and operations rates',()=>{assert.equal(get(analyze('Sales team,Won deals,Closed deals\nA,10,20\nB,5,30'),'Sales win rate'),30);assert.equal(get(analyze('Carrier,On time deliveries,Total deliveries\nA,30,40\nB,50,60'),'On-time delivery rate'),80)});
 test('generic mixed currencies suppress totals',()=>assert.equal(get(analyze('Currency,Revenue\nINR,100\nUSD,100'),'Revenue'),undefined));
+
+test('mixed breakdown totals withheld',()=>{const r=analyze('Campaign,Placement,Ad spend,Impressions\nA,All,100,1000\nA,Feed,60,600\nA,Stories,40,400');assert.equal(get(r,'Ad spend'),undefined)});
+test('mixed platforms suppress blended click ratios',()=>{const r=analyze('Campaign,Platform,Ad spend,Impressions,Clicks\nA,Meta,100,1000,50\nB,LinkedIn,200,2000,100');assert.equal(get(r,'CTR'),undefined);assert.equal(get(r,'CPC'),undefined)});
+test('explicit order grain takes priority over advertising context',()=>{const r=analyze('Order ID,Net revenue,Ad spend,Impressions\n1,100,20,100\n2,200,30,200');assert.equal(r.domain,'Commerce intelligence');assert.equal(get(r,'Net revenue'),300)});
+test('generic revenue is not silently relabeled net revenue',()=>{const r=analyze('Order ID,Revenue\n1,100\n2,200');assert.equal(get(r,'Reported revenue'),300);assert.equal(get(r,'Net revenue'),undefined)});
