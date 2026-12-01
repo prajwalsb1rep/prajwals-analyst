@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {analyze} from '../src/engine.js';
+test("marketing",()=>assert.ok((r=>r.metrics.find(m=>m.label==="ROAS").value===8&&r.metrics.find(m=>m.label==="CTR").value===7.5&&!r.metrics.some(m=>m.label==="Cost"))(analyze("Date,Cost,Revenue,Ad Spend,Clicks,Impressions,Campaign\n2025-01-01,99,100,20,10,100,A\n2025-01-02,88,300,30,20,300,B"))));
+test("text only",()=>assert.ok((r=>r.charts.length>0&&r.quality.duplicates===1)(analyze("Region,Product\nSouth,Mobile\nNorth,Laptop\nSouth,Mobile"))));
+test("unknown numeric",()=>assert.ok((r=>r.domain==="Dataset overview"&&r.metrics.length===3&&r.insights.some(x=>x.detail.includes("Pearson r = 1.00")))(analyze("X01,X02\n1,3\n2,4\n3,5"))));
+test("quoted fields",()=>assert.ok((r=>r.rows===2)(analyze("Name,Value\r\n\"A, B\",1\r\n\"C\nD\",2"))));
+test("missing metric",()=>assert.ok((r=>!r.metrics.some(m=>m.label==="ROAS"))(analyze("Revenue,Ad Spend\n100,20\n,30"))));
+test("bad date",()=>assert.ok((r=>r.profiles[0].type==="category")(analyze("Update_Status,Value\nPending,1\nCompleted,2"))));
+test("id",()=>assert.ok((r=>r.profiles[0].type==="identifier")(analyze("Customer ID,Value\n001,5\n002,9"))));
+test("invalid date",()=>assert.ok((r=>r.profiles[0].type==="category")(analyze("Date,Value\n2025-02-31,5\n2025-03-01,9"))));
+test("semicolon",()=>assert.ok((r=>r.rows===2&&r.metrics.some(m=>m.label==="Revenue"&&m.value===300))(analyze("Channel;Revenue\nA;100\nB;200"))));
+test('reject invalid files',()=>{for(const csv of ["","Name,Revenue","Name,Value\nA,1\nB","Name,Name\nA,B","Name,Value\n\"A,1"])assert.throws(()=>analyze(csv));});
