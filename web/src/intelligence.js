@@ -1,5 +1,5 @@
 import {registry,normalize} from './metrics.js';
-export function paidMedia(headers,rows,numeric,date){
+export function paidMedia(headers,rows,numeric,date,scoped=false){
   const c=registry(headers,rows,numeric), {resolve,indices,total,ratio,metric,money}=c;
   const spendAliases=["amount spent","total spent","ad spend","advertising spend","marketing spend","media spend","advertising cost","ad cost","cost","spend"];
   const si=resolve(spendAliases),ii=resolve(["impressions","total impressions"]);
@@ -42,10 +42,14 @@ export function paidMedia(headers,rows,numeric,date){
   const homogeneous=i=>i<0||new Set(rows.map(r=>normalize(r[i]))).size===1&&rows.every(r=>!!r[i]);
   const contextSafe=[objective,attribution,platform].every(homogeneous)&&[["objective","campaign objective"],["attribution setting","attribution window","attribution"],["platform","publisher platform","ad platform"]].every(a=>indices(a).length<=1);
   const resultType=resolve(["result type","results type","conversion event","conversion type"]);
-  const outcomes=[["Purchases",resolve(["purchases","website purchases","purchase conversions"])],["Leads",resolve(["leads","lead generation leads","lead form leads","on linkedin leads"])],["Conversions",resolve(["conversions","total conversions"])]].filter(x=>x[1]>=0);
+  let outcomes=[["Purchases",resolve(["purchases","website purchases","purchase conversions"])],["Leads",resolve(["leads","lead generation leads","lead form leads","on linkedin leads"])],["Conversions",resolve(["conversions","total conversions"])]].filter(x=>x[1]>=0);
+  // Select the primary outcome using the report's explicit objective. Other event fields are not combined.
+  const goal=objective>=0&&homogeneous(objective)?normalize(rows[0][objective]):"";
+  const preferred=/^(sales|conversions sales|purchase|purchases|website sales|outcome sales)$/.test(goal)?"Purchases":/^(lead generation|leads|lead gen|outcome leads)$/.test(goal)?"Leads":null;
+  if(preferred&&outcomes.some(x=>x[0]===preferred))outcomes=outcomes.filter(x=>x[0]===preferred);
   const ri=resolve(["results"]);
   if(!outcomes.length&&ri>=0&&resultType>=0&&homogeneous(resultType)){const rt=normalize(rows[0][resultType]);if(/^(lead|leads|onsite leads|on facebook leads|on linkedin leads|website leads)$/.test(rt))outcomes.push(["Leads",ri]);else if(/^(purchase|purchases|website purchases)$/.test(rt))outcomes.push(["Purchases",ri]);}
-  if(!contextSafe||resultType>=0&&!homogeneous(resultType))finding("Conversion contexts differ","Objectives, platforms, attribution windows or result definitions differ or are incomplete. Blended conversion ratios and campaign efficiency comparisons are withheld.","Compare matching objectives, event definitions and attribution settings in separate reports.","Data quality");
+  if(!contextSafe||resultType>=0&&!homogeneous(resultType))finding("Conversion contexts differ","Objectives, platforms, attribution windows or result definitions differ or are incomplete. Blended conversion ratios and campaign efficiency comparisons are withheld.","ALTAIR analyzes comparable scopes automatically where the report supports it.","Data quality");
   if(outcomes.length>1)finding("Multiple conversion events","Lead, purchase and generic conversion columns represent distinct events. They are never added together.","Use separate event-level costs and assess downstream quality.","Data quality");
   const outcomeSafe=contextSafe&&indices(["result type","results type","conversion event","conversion type"]).length<=1&&(resultType<0||homogeneous(resultType));
   const calc=data=>{
@@ -105,7 +109,81 @@ export function paidMedia(headers,rows,numeric,date){
       }
     }
   }
-  finding("Measurement boundaries","Platform data alone cannot establish lead quality, actual customer acquisition cost, incrementality or lifetime value.","Use CRM, order, and acquisition-cost data with compatible identifiers and periods for those metrics.","Data quality");
+  // Within comparable, non-overlapping scopes, calculate business outcomes and funnel diagnostics.
+  if(aggregateSafe&&outcomeSafe&&a.s!==null&&a.s>0&&a.os.length===1&&a.os[0][1]!==null){
+    const [event,n]=a.os[0];
+    const primaryCost=ratio(a.s,n);
+    const campaignGroups=campaignId>=0?group(rows,campaignId):campaign>=0?group(rows,campaign):[];
+    const label=event==="Leads"?"CPL":event==="Purchases"?"Cost per purchase":"Cost per conversion";
+    const qualified=resolve(["qualified leads","mqls","marketing qualified leads"]);
+    const lpv=resolve(["landing page views","landing page visits"]);
+    const q=event==="Leads"?total(rows,qualified):null;
+    if(q!==null&&n>0&&q<=n&&rows.every(r=>c.value(r,qualified)<=c.value(r,a.os[0][2]))){
+      add("Qualified leads",q,"number","Reported qualified leads");
+      add("Cost per qualified lead",ratio(a.s,q),"money","Sum(spend) ÷ reported qualified leads");
+      const rate=q/n*100;
+      finding("Lead volume versus lead quality",fmt(q)+" of "+fmt(n)+" reported leads qualify ("+pct(rate)+"). "+(q>0?"Cost per qualified lead is "+money(a.s/q)+" versus "+money(primaryCost)+" per reported lead.":"No qualified leads are reported."),"Prioritize qualified-lead cost rather than raw lead volume; verify the qualification definition.","Performance",{});
+      insights.at(-1).visual={title:"Reported lead qualification",unit:"number",items:[{label:"All leads",value:n},{label:"Qualified leads",value:q}]};
+      if(campaignGroups.length>=2){
+        const segments=campaignGroups.map(([k,g])=>({k:campaign>=0?g[0][campaign]:k,n:total(g,a.os[0][2]),q:total(g,qualified),s:total(g,si)})).filter(x=>x.n>=20&&x.q!==null&&x.q<=x.n&&x.s>0);
+        const eligible=segments.filter(x=>x.q>=10).sort((x,y)=>x.s/x.q-y.s/y.q);
+        if(eligible.length>=2){const best=eligible[0],worst=eligible.at(-1);if(worst.s/worst.q>=1.25*best.s/best.q){finding("Qualified-lead cost gap",worst.k+" costs "+money(worst.s/worst.q)+" per qualified lead versus "+money(best.s/best.q)+" for "+best.k+". Both have at least 10 qualified leads.","Review lead quality and targeting before changing allocations.","Opportunity",{});insights.at(-1).visual={title:"Cost per qualified lead",unit:"money",items:[{label:best.k,value:best.s/best.q},{label:worst.k,value:worst.s/worst.q}]};}}
+      }
+    }
+    const visits=total(rows,lpv);
+    if(visits!==null&&a.cl>0&&visits<=a.cl&&rows.every(r=>c.value(r,lpv)<=c.value(r,ci))){
+      add("Landing page views",visits,"number","Reported landing page views");
+      const rate=visits/a.cl*100;
+      if(rate<85){finding("Clicks not reflected in landing page views",fmt(a.cl-visits)+" more reported clicks than landing page views; view-to-click ratio is "+pct(rate)+". This is an event-count comparison, not a deduplicated user funnel.","Investigate page load speed, click definitions, tracking and accidental clicks.","Risk",{});insights.at(-1).visual={title:"Reported click and page-view events",unit:"number",items:[{label:"Clicks",value:a.cl},{label:"Landing page views",value:visits}]};}
+    }
+    if(event==="Purchases"&&attributed!==null&&primaryCost!==null){
+      const refund=resolve(["refund amount","refunds"]),contribution=resolve(["contribution profit","contribution margin amount"]);
+      const f=total(rows,refund),p=total(rows,contribution,{signed:true});
+      if(f!==null&&attributed>0){finding("Reported refunds reduce attributed value",money(f)+" reported refunds represent "+pct(f/attributed*100)+" of reported purchase value. The report does not establish whether value already excludes refunds.","Reconcile refund accounting against orders before calculating net return.","Performance",{});insights.at(-1).visual={title:"Reported purchase value and refunds",unit:"money",items:[{label:"Purchase value",value:attributed},{label:"Refund amount",value:f}]};}
+      if(p!==null){finding("Contribution versus advertising spend",money(p)+" reported contribution profit versus "+money(a.s)+" advertising spend. Whether contribution already deducts ad spend is unknown.","Verify contribution definition before estimating profit after acquisition.","Performance",{});insights.at(-1).visual={title:"Reported contribution and spend",unit:"money",items:[{label:"Contribution profit",value:p},{label:"Ad spend",value:a.s}]};}
+    }
+    // Objective-matched breakdowns beyond campaign hierarchy.
+    for(const [label,aliases] of [["Audience",["audience segment","audience"]],["Creative format",["creative format","ad format"]],["Creative concept",["creative concept"]],["Placement",["placement"]],["Country",["country"]],["Device",["device"]],["Product line",["product line"]]]){
+      const i=resolve(aliases);if(i<0)continue;
+      const groups=group(rows,i).filter(([k])=>k!=="(Missing)");
+      if(groups.length<2||groups.length>100)continue;
+      const qualifiedGroups=groups.map(([k,g])=>({k,s:total(g,si),n:total(g,a.os[0][2])})).filter(x=>x.s!==null&&x.s>0&&x.s>=a.s*.02&&x.n!==null&&x.n>=20).sort((x,y)=>x.s/x.n-y.s/y.n);
+      if(qualifiedGroups.length<2)continue;
+      const lo=qualifiedGroups[0],hi=qualifiedGroups.at(-1),low=lo.s/lo.n,high=hi.s/hi.n;
+      if(low>0&&high/low>=1.25){finding(label+" acquisition efficiency gap",hi.k+" costs "+money(high)+" per "+event.toLowerCase()+" event versus "+money(low)+" for "+lo.k+" ("+fmt(hi.n)+" vs "+fmt(lo.n)+" outcomes).","Investigate mix, intent and downstream quality; observed efficiency does not prove incremental return.","Opportunity",{});insights.at(-1).visual={title:label+" · "+(event==="Leads"?"cost per lead":"cost per "+event.toLowerCase()+" event"),unit:"money",items:[{label:lo.k,value:low},{label:hi.k,value:high}]};insights.at(-1).impact=hi.s;}
+    }
+  }
+  if(!scoped)finding("Measurement boundaries","Reported events may overlap across platforms; verified customer acquisition cost, incrementality and lifetime value need compatible customer and cost data.","Use CRM, order, and acquisition-cost data with compatible identifiers and periods for those metrics.","Data quality");
+  // Automatically partition incompatible contexts, keeping the global guard intact.
+  const currencyFields=indices(["currency","currency code","account currency","currency of account"]);
+  const scopes=[...new Set([platform,objective,attribution,resultType,...currencyFields].filter(i=>i>=0))];
+  const scopesNeeded=!outcomeSafe||!c.comparable;
+  if(!scoped&&aggregateSafe&&scopesNeeded&&scopes.length){
+    const map=new Map();
+    for(const row of rows){const vals=scopes.map(i=>row[i]);if(vals.some(v=>!v))continue;const k=JSON.stringify(vals),g=map.get(k)||[];g.push(row);map.set(k,g);}
+    const scopedResults=[];
+    const eligibleScopes=[...map.values()].sort((x,y)=>y.length-x.length).slice(0,32);
+    for(const data of eligibleScopes){
+      const result=paidMedia(headers,data,numeric,date,true);if(!result)continue;
+      const name=scopes.map(i=>headers[i]+": "+data[0][i]).join(" · ");
+      const currency=result.metrics.find(m=>m.format==="money"&&m.currency)?.currency||null;
+      const selected=result.insights.filter(x=>x.priority!=="Data quality");
+      scopedResults.push({name,rows:data.length,metrics:result.metrics,findings:selected.length});
+      const ranked=selected.slice().sort((x,y)=>(y.impact||y.evidence?.spend||0)-(x.impact||x.evidence?.spend||0));
+      // Preserve scope and units; interleave scopes so a large account cannot crowd out all others.
+      const distinct=[];const seen=new Set();
+      for(const item of ranked){const key=item.title.replace(/^(Campaign|Ad set|Ad) /,"Entity ");if(seen.has(key))continue;seen.add(key);distinct.push({...item,scope:name,currency});}
+      scopedResults.at(-1).insights=distinct;
+      for(const ch of result.charts.slice(0,2))charts.push({...ch,title:ch.title+" · "+name,subtitle:ch.subtitle});
+    }
+    for(let i=0;i<8;i++)for(const scope of scopedResults){if(scope.insights[i])insights.push(scope.insights[i]);}
+    if(scopedResults.length){
+      finding("Automatic comparable reporting scopes",scopedResults.length+" compatible scopes analyzed separately; "+scopedResults.reduce((n,s)=>n+s.rows,0)+" of "+rows.length+" rows covered. Blended conversion costs remain withheld.","Review scope-specific business findings in Insights.","Data quality");
+      assumptions.push("Scope comparisons use matching reported platform, objective, attribution, result type and currency when present. Missing scope values are excluded; at most 32 scopes are analyzed. No cross-platform conversion deduplication.");
+    }
+    // Attach compact scoped KPI evidence to the result rather than mixing unlike outcome totals.
+    return {domain:"Paid media intelligence",metrics,charts:charts.slice(0,24),insights:[...insights.filter(s=>s.priority!=="Data quality"),...insights.filter(s=>s.priority==="Data quality")],assumptions,scopes:scopedResults.map(({insights,...s})=>s)};
+  }
   assumptions.push("Advertising context inferred from explicitly recognized spend and campaign/delivery fields. Reporting key uniqueness is a heuristic, not proof of non-overlap.","Unique audience metrics are not aggregated. Ratios use totals rather than averages of reported row ratios.","Conversion metrics require consistent known contexts when those columns are present; absent attribution settings cannot be verified.","ROAS here refers only to reported attributed conversion value, not verified revenue or profit. No automated spend changes.");
   const order={Risk:0,Opportunity:1,Performance:2,"Data quality":3};
   insights.sort((x,y)=>order[x.priority]-order[y.priority]);

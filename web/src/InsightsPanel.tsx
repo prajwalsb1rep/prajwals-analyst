@@ -17,22 +17,22 @@ function Evidence({visual,currency}:{visual:Visual,currency:string|null}){
 const symbol:Record<string,string>={Risk:'!',Opportunity:'↗',Performance:'↔','Data quality':'◇',Observation:'·'};
 const tone:Record<string,string>={Risk:'risk',Opportunity:'opportunity',Performance:'performance','Data quality':'quality',Observation:'observation'};
 export function InsightsPanel({result}:{result:any}){
-  const {items,counts}=useMemo(()=>insightGroups(result.insights||[]),[result]);const [filter,setFilter]=useState('All');const [showAll,setShowAll]=useState(false);
+  const {items,counts}=useMemo(()=>insightGroups((result.insights||[]).filter((s:any)=>s.priority!=='Data quality')),[result]);const [filter,setFilter]=useState('All');const [scope,setScope]=useState('All scopes');const [showAll,setShowAll]=useState(false);
   const currency=result.metrics.find((m:any)=>m.format==='money'&&m.currency)?.currency||null;
-  const filtered=items.filter((s:any)=>filter==='All'||s.group===filter);
+  const filtered=items.filter((s:any)=>(filter==='All'||s.group===filter)&&(scope==='All scopes'||s.scope===scope));
   const visible=showAll?filtered:filtered.slice(0,6);
   return <section className="visual-insights" aria-label="Visual executive insights">
     <div className="insights-intro"><div><div className="eyebrow">EXECUTIVE INTELLIGENCE</div><h2>What matters most</h2><p>See the evidence, understand the implication, decide what to investigate next.</p></div><span className="insights-count">{items.length} findings</span></div>
-    <div className="insight-filters" role="group" aria-label="Filter findings">
+    {result.scopes?.length>0&&<div className="scope-section"><div className="section-label">COMPATIBLE REPORTING SCOPES <span>Automatically separated by reporting context</span></div><div className="scope-grid">{result.scopes.map((s:any)=><button key={s.name} className={'panel scope-card '+(scope===s.name?'scope-selected':'')} onClick={()=>{setScope(scope===s.name?'All scopes':s.name);setShowAll(false)}} aria-pressed={scope===s.name}><strong>{s.name}</strong><small>{s.rows.toLocaleString()} records · {s.findings} findings</small>{s.metrics.filter((m:any)=>['Ad spend','CPL','Cost per purchase','Cost per qualified lead','Reported ROAS','Cost per conversion'].includes(m.label)).slice(0,4).map((m:any)=><span className="scope-metric" key={m.label}><span>{m.label}</span><b>{formatValue(m.value,m.format,m.currency||null)}{m.format==='ratio'?'×':''}</b></span>)}</button>)}</div>{scope!=='All scopes'&&<button className="ghost" onClick={()=>{setScope('All scopes');setShowAll(false)}}>Show all scopes</button>}</div>}<div className="insight-filters" role="group" aria-label="Filter findings">
       {[{label:'All',count:items.length},...counts].map((g:any)=><button key={g.label} className={'insight-filter '+(filter===g.label?'selected':'')} aria-pressed={filter===g.label} onClick={()=>{setFilter(g.label);setShowAll(false)}}><span className={'filter-dot '+(tone[g.label]||'observation')} aria-hidden="true"/><span>{g.label}</span><strong>{g.count}</strong></button>)}
     </div>
     <div className="section-label">FINDINGS <span>Showing {visible.length} of {filtered.length} · select a category to focus</span></div>
-    <div className="insight-card-grid">{visible.map((s:any)=><article className={'panel visual-insight '+tone[s.group]} key={s.index}><div className="visual-insight-heading"><span className="insight-symbol" aria-hidden="true">{symbol[s.group]}</span><div><small className="finding-priority">{s.group}</small><h3>{s.title}</h3></div></div>
-      {s.visual?<Evidence visual={s.visual} currency={currency}/>:<p className="text-evidence">{s.detail}</p>}
+    <div className="insight-card-grid">{visible.map((s:any)=><article className={'panel visual-insight '+tone[s.group]} key={s.index}><div className="visual-insight-heading"><span className="insight-symbol" aria-hidden="true">{symbol[s.group]}</span><div><small className="finding-priority">{s.group}</small><h3>{s.title}</h3>{s.scope&&<small className="insight-scope">{s.scope}</small>}</div></div>
+      {s.visual?<Evidence visual={s.visual} currency={s.scope?s.currency:currency}/>:<p className="text-evidence">{s.detail}</p>}
       {s.action&&<div className="insight-action"><small>RECOMMENDED INVESTIGATION</small><p>{s.action}</p></div>}
       {s.visual&&<details className="insight-details"><summary>Why this matters · evidence & context</summary><p>{s.detail}</p></details>}
     </article>)}</div>
-    {!visible.length&&<article className="panel"><p>No findings in this category.</p></article>}
+    {!visible.length&&<article className="panel"><p>No business findings met the evidence requirements in this view. Measurement notes are in Data quality.</p></article>}
     {filtered.length>6&&<button className="ghost insight-more" onClick={()=>setShowAll(!showAll)}>{showAll?'Show fewer findings':'Show '+(filtered.length-6)+' more findings'}</button>}
     <p className="insight-disclaimer">Findings describe the uploaded data. Categories are not calibrated risk scores, and recommendations are investigations, not causal conclusions.</p>
   </section>
