@@ -1,3 +1,4 @@
+import {cleanRows,commerce} from './business.js';
 export function analyze(csv) {
   if(typeof csv!=="string" || !csv.trim()) throw Error("The file is empty. Upload a CSV with a header and data rows.");
   csv=csv.replace(/^\uFEFF/,"");
@@ -30,10 +31,12 @@ export function analyze(csv) {
   let headers=rows.shift().map(v=>v.trim());
   if(headers.some(x=>!x)||new Set(headers.map(x=>x.toLowerCase())).size!==headers.length)throw Error("Column names must be nonempty and unique.");
   if(headers.length>200||rows.length>250000||headers.length*rows.length>2000000)throw Error("This preview supports up to 200 columns, 250,000 rows and 2 million cells. Try a smaller export.");
+  const cleaned=cleanRows(headers,rows); rows=cleaned.rows;
   const norm=s=>s.toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-  const missing=x=>["","null","n/a","na","nan"].includes(x.trim().toLowerCase());
+  const missing=x=>["","null","n/a","nan"].includes(x.trim().toLowerCase());
   const numeric=x=>{
     x=x.trim();if(missing(x))return null;
+    if(/^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(x)||/^[+-]?\d{1,2}(?:,\d{2})*,\d{3}(?:\.\d+)?$/.test(x))x=x.replace(/,/g,"");
     if(!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(x))return null;
     const n=Number(x);return Number.isFinite(n)?n:null;
   };
@@ -54,8 +57,10 @@ export function analyze(csv) {
   const nums=profiles.filter(p=>p.type==="number"),cats=profiles.filter(p=>p.type==="category"&&p.distinct>0&&p.distinct<=100),dates=profiles.filter(p=>p.type==="date");
   const duplicates=rows.length-new Set(rows.map(r=>JSON.stringify(r))).size;
   const missingCells=profiles.reduce((n,p)=>n+p.missing,0);
-  const quality={missingCells,duplicates,completeness:100*(1-missingCells/(rows.length*headers.length))};
-  const metrics=[{label:"Records",value:rows.length,format:"integer",note:"All source rows, including duplicates"},{label:"Columns",value:headers.length,format:"integer",note:"Detected fields"},{label:"Completeness",value:quality.completeness,format:"percent",note:"Nonempty data cells"}];
+  const quality={missingCells,duplicates,cleaning:cleaned.log,completeness:100*(1-missingCells/(rows.length*headers.length))};
+  const business=commerce(headers,rows,profiles,cleaned.log,numeric,date);
+  if(business){const q=[]; if(cleaned.log.removed)q.push({title:"Duplicate order rows cleaned",detail:cleaned.log.removed+" exact duplicate rows removed because the remaining explicit order keys were unique.",priority:"Data quality",action:"Keep the original export for traceability."});if(missingCells)q.push({title:"Missing data retained",detail:missingCells+" missing cells were not imputed. Metrics with incomplete financial inputs are withheld.",priority:"Data quality"});return {...business,rows:rows.length,columns:headers.length,profiles,quality,insights:[...business.insights,...q]};}
+  const metrics=[{label:"Records",value:rows.length,format:"integer",note:"Cleaned rows; ambiguous duplicates retained"},{label:"Columns",value:headers.length,format:"integer",note:"Detected fields"},{label:"Completeness",value:quality.completeness,format:"percent",note:"Nonempty data cells"}];
   const find=r=>{const ps=nums.filter(p=>p.role===r);return ps.length===1?ps[0]:null};
   const sum=p=>{let n=0;for(const r of rows){const v=numeric(r[p.i]);if(v===null)return null;n+=v}return Number.isFinite(n)?n:null};
   const roleSums={};
